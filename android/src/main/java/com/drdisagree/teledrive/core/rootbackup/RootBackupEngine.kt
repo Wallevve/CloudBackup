@@ -1,5 +1,8 @@
 package com.drdisagree.teledrive.core.rootbackup
 
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupCategory
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupManifest
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupSelection
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -14,10 +17,10 @@ interface RootBackupEngine {
     suspend fun backupApp(
         packageName: String,
         userId: Int,
-        selection: AppBackupSelection,
+        selection: RootBackupSelection,
         destination: OutputStream,
         onProgress: (BackupProgress) -> Unit
-    ): AppBackupManifest
+    ): RootBackupManifest
 
     suspend fun restoreApp(
         source: InputStream,
@@ -32,7 +35,7 @@ interface RootBackupEngine {
 
 data class BackupProgress(
     val packageName: String,
-    val category: BackupCategory?,
+    val category: RootBackupCategory?,
     val completedBytes: Long,
     val totalBytes: Long?
 ) {
@@ -72,7 +75,7 @@ enum class RestoreStage {
 }
 
 data class RestoreOptions(
-    val restoreCategories: Set<BackupCategory>,
+    val restoreCategories: Set<RootBackupCategory>,
     /** Destructive restore must be preceded by a verified safety snapshot. */
     val requireSafetySnapshot: Boolean = true,
     val allowVersionMismatch: Boolean = false
@@ -84,9 +87,9 @@ data class RestoreOptions(
 
 data class RestoreResult(
     val packageName: String,
-    val restored: Set<BackupCategory>,
-    val skipped: Map<BackupCategory, String>,
-    val failed: Map<BackupCategory, String>,
+    val restored: Set<RootBackupCategory>,
+    val skipped: Map<RootBackupCategory, String>,
+    val failed: Map<RootBackupCategory, String>,
     val rolledBack: Boolean
 ) {
     val isSuccessful: Boolean
