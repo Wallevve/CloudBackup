@@ -123,6 +123,18 @@ data class RootBackupManifest(
         require(apks.none { it.archivePath in entries.map(RootBackupEntry::archivePath) }) {
             "APK and data entries cannot share an archive path."
         }
+        require(apks.isEmpty() || RootBackupCategory.APK in selection.categories) {
+            "APK artifacts cannot be present when APK backup was not selected."
+        }
+        require(entries.all { it.category in selection.categories }) {
+            "Archive entries must belong to selected backup categories."
+        }
+        require(unavailable.keys.all { it in selection.categories }) {
+            "Unavailable categories must have been selected."
+        }
+        require(unavailable.values.all(String::isNotBlank)) {
+            "Unavailable categories must include a reason."
+        }
     }
 
     companion object {
