@@ -20,7 +20,13 @@ class PackageInventoryScanner(context: Context) {
     fun inspect(packageName: String): PackageInventoryItem {
         require(PACKAGE_NAME_PATTERN.matches(packageName)) { "Invalid package name." }
 
-        val flags = PackageManager.GET_META_DATA or PackageManager.GET_SIGNING_CERTIFICATES
+        val signingFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        val flags = PackageManager.GET_META_DATA or signingFlag
         val packageInfo = packageManager.getPackageInfo(packageName, flags)
         val applicationInfo = requireNotNull(packageInfo.applicationInfo) {
             "Package has no ApplicationInfo: $packageName"
