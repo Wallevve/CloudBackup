@@ -37,6 +37,27 @@ class RootBackupContractTest {
     }
 
     @Test
+    fun manifestRejectsEntriesOutsideSelectedCategories() {
+        val failure = runCatching {
+            RootBackupManifest(
+                createdAtEpochMillis = 1,
+                app = identity("a".repeat(64)),
+                selection = RootBackupSelection(setOf(RootBackupCategory.APK)),
+                entries = listOf(
+                    RootBackupEntry(
+                        category = RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                        relativePath = "databases",
+                        archivePath = "data/databases",
+                        sizeBytes = 10,
+                        sha256 = "b".repeat(64),
+                    ),
+                ),
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+    }
+
+    @Test
     fun restoreRejectsDifferentSigningCertificate() {
         val original = identity("a".repeat(64))
         val differentSigner = identity("b".repeat(64))
