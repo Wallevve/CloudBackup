@@ -138,6 +138,33 @@ A backup must never be marked complete if a selected mandatory source failed.
   metadata/SELinux repair, and explicitly has no rollback. Production
   integration must add a safety/rollback design before destructive restore.
 
+## Implementation status on the feature branch
+
+### Completed foundation slice
+
+- Added `RootBackupContract.kt` in TeleDrive's Android source tree.
+- Added typed backup categories for APK, CE, DE, Android/data, OBB,
+  Android/media and runtime state, plus independently selectable categories.
+- Added app identity and archive manifest models with package-name, user ID,
+  UID, version, SHA-256, duplicate archive path and schema-version validation.
+- Added safe relative-path validation to reject absolute paths, traversal,
+  empty path segments, NULs and Windows-style separators.
+- Added Android app-data root resolution per Android user. APK paths are
+  intentionally discovered by PackageManager/root service rather than guessed.
+- Added conservative restore preflight: package mismatch and signing-certificate
+  mismatch are rejected; user-profile and version mismatches are surfaced.
+- Added unit tests for path traversal, per-user path resolution and signer
+  mismatch rejection.
+
+### Not yet implemented
+
+- No privileged root service has been ported or connected.
+- No APK inventory/install session, file streaming, archive creation/extraction,
+  metadata/SELinux repair, rollback, UI, or TeleDrive provider integration has
+  been implemented yet.
+- The new unit tests and Android build have not yet been run in CI/device
+  testing. This foundation must not be presented as a working backup engine.
+
 ## Acceptance criteria
 
 - A selected app backup contains every selected category and a complete,
