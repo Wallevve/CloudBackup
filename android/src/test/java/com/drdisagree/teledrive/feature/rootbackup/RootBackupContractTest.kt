@@ -1,0 +1,54 @@
+package com.drdisagree.teledrive.feature.rootbackup
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RootBackupContractTest {
+    @Test
+    fun archivePathsRejectTraversalAndAbsolutePaths() {
+        assertTrue(ArchivePathSafety.isSafeRelativePath("data/files/prefs.xml"))
+        assertFalse(ArchivePathSafety.isSafeRelativePath("../outside"))
+        assertFalse(ArchivePathSafety.isSafeRelativePath("data/../../outside"))
+        assertFalse(ArchivePathSafety.isSafeRelativePath("/data/user/0/app"))
+        assertFalse(ArchivePathSafety.isSafeRelativePath("data\\\\outside"))
+        assertFalse(ArchivePathSafety.isSafeRelativePath("data//empty-segment"))
+    }
+
+    @Test
+    fun appDataRootsAreResolvedPerAndroidUser() {
+        assertEquals(
+            "/data/user/10/com.example.app",
+            RootBackupPathResolver.deviceRoot(
+                RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                "com.example.app",
+                10,
+            ),
+        )
+        assertEquals(
+            "/storage/emulated/10/Android/obb/com.example.app",
+            RootBackupPathResolver.deviceRoot(RootBackupCategory.OBB, "com.example.app", 10),
+        )
+        assertEquals(
+            null,
+            RootBackupPathResolver.deviceRoot(RootBackupCategory.APK, "com.example.app", 10),
+        )
+    }
+
+    @Test
+    fun restoreRejectsDifferentSigningCertificate() {
+        val original = identity("a".repeat(64))
+        val differentSigner = identity("b".repeat(64))
+        val result = RootBackupRestorePreflight.check(original, differentSigner)
+        assertTrue(result is RootBackupPreflightResult.Rejected)
+    }
+
+    private fun identity(signer: String) = RootBackupAppIdentity(
+        packageName = "com.example.app",
+        userId = 0,
+        uid = 10123,
+        versionCode = 42,
+        signingCertificateSha256 = signer,
+    )
+}
