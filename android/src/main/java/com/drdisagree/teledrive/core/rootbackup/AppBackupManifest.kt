@@ -42,11 +42,14 @@ data class BackupManifestEntry(
 ) {
     init {
         require(sizeBytes == null || sizeBytes >= 0) { "Entry size cannot be negative." }
-        require(archivePath == null || !archivePath.startsWith('/')) {
+        require(archivePath == null || (!archivePath.startsWith('/') && !archivePath.startsWith("\\"))) {
             "Archive paths must be relative."
         }
-        require(archivePath == null || archivePath.split('/').none { it == ".." }) {
-            "Archive path traversal is not allowed."
+        require(archivePath == null || '\\' !in archivePath) {
+            "Backslash separators are not allowed in archive paths."
+        }
+        require(archivePath == null || archivePath.split('/').all { it.isNotEmpty() && it != "." && it != ".." }) {
+            "Archive path traversal or empty path segments are not allowed."
         }
         require(status == EntryStatus.INCLUDED || reason != null) {
             "Skipped, unavailable, and failed entries must include a reason."
