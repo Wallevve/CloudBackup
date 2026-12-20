@@ -155,6 +155,14 @@ A backup must never be marked complete if a selected mandatory source failed.
   mismatch are rejected; user-profile and version mismatches are surfaced.
 - Added unit tests for path traversal, per-user path resolution and signer
   mismatch rejection.
+- Added `PackageInventoryScanner` to capture installed package version,
+  target SDK, UID, base/split APK paths and signing-certificate SHA-256 digests.
+  This uses Android PackageManager and is not yet a complete root-level app
+  inventory across hidden packages or Android user profiles.
+- Added the `RootBackupEngine` stream-based interface. It defines backup,
+  restore, root-access and progress contracts while leaving archive storage to
+  TeleDrive's existing transfer layer. It is an interface only; no privileged
+  implementation is connected yet.
 
 ### Not yet implemented
 
