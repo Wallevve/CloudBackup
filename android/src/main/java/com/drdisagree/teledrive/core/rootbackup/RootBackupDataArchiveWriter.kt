@@ -93,8 +93,8 @@ internal class RootBackupDataArchiveWriter {
             val manifestEntry = TarArchiveEntry(DATA_ARCHIVE_MANIFEST_PATH).apply {
                 size = bytes.size.toLong()
                 mode = FILE_MODE
-                userId = 0
-                groupId = 0
+                setUserId(0L)
+                setGroupId(0L)
                 modTime = Date()
             }
             tar.putArchiveEntry(manifestEntry)
@@ -113,7 +113,8 @@ internal class RootBackupDataArchiveWriter {
         categoryPath: String,
         manifestEntries: JSONArray,
     ) {
-        val childNames = Os.listdir(current.path).sorted()
+        val childNames = current.list()?.sorted()
+            ?: throw IllegalStateException("Unable to list app-data directory: ${current.path}")
         for (childName in childNames) {
             require(childName.isNotEmpty() && childName != "." && childName != ".." &&
                 '/' !in childName && '\\' !in childName && '\u0000' !in childName) {
@@ -228,8 +229,8 @@ internal class RootBackupDataArchiveWriter {
 
     private fun applyMetadata(entry: TarArchiveEntry, stat: android.system.StructStat, path: String) {
         entry.mode = stat.st_mode and MODE_MASK
-        entry.userId = stat.st_uid.toLong()
-        entry.groupId = stat.st_gid.toLong()
+        entry.setUserId(stat.st_uid.toLong())
+        entry.setGroupId(stat.st_gid.toLong())
         entry.modTime = Date(stat.st_mtime * 1000L)
         readSelinuxContext(path)?.let { context ->
             entry.addPaxHeader(SELINUX_PAX_HEADER, context)
