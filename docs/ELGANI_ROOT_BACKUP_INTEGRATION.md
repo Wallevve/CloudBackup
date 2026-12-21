@@ -144,67 +144,53 @@ A backup must never be marked complete if a selected mandatory source failed.
 
 ## Implementation status on the feature branch
 
-### Completed foundation slice
+### Implemented on the feature branch
 
-- Added `RootBackupContract.kt` in TeleDrive's Android source tree.
-- Added typed backup categories for APK, CE, DE, Android/data, OBB,
-  Android/media and runtime state, plus independently selectable categories.
-- Added app identity and archive manifest models with package-name, user ID,
-  UID, version, SHA-256, duplicate archive path and schema-version validation.
-- Added safe relative-path validation to reject absolute paths, traversal,
-  empty path segments, NULs and Windows-style separators.
-- Added Android app-data root resolution per Android user. APK paths are
-  intentionally discovered by PackageManager/root service rather than guessed.
-- Added conservative restore preflight: package mismatch and signing-certificate
-  mismatch are rejected; user-profile and version mismatches are surfaced.
-- Added unit tests for path traversal, per-user path resolution and signer
-  mismatch rejection.
-- Added `PackageInventoryScanner` to capture installed package version,
-  target SDK, UID, base/split APK paths and signing-certificate SHA-256 digests.
-  It now enumerates packages visible to the app using `QUERY_ALL_PACKAGES`;
-  multi-user/profile inventory and OEM-hidden packages still need dedicated
-  handling. The broad package-visibility permission may require policy
-  justification for Google Play distribution.
-- Added the `RootBackupEngine` stream-based interface. It defines backup,
-  restore, root-access and progress contracts while leaving archive storage to
-  TeleDrive's existing transfer layer. It is an interface only; no archive
-  implementation is connected yet.
-- Added libsu 6.0.0 and enabled AIDL compilation in the Android module.
-- Added `IRootBackupService`, a narrow Binder contract, `RootBackupRootService`
-  based on libsu `RootService`, and a cancellable client. Service operations
-  verify that the remote process is UID 0 and enumerate only known per-user
-  app-data roots.
-- Implemented APK/split-APK archive streaming in the root process. The caller
-  supplies only a validated package name and a pipe; PackageManager resolves
-  the base and split APK paths in the privileged process. The root service
-  streams a ZIP containing `apks/base.apk`, split APKs, and
-  `META-INF/elgani/apk-manifest.json` with per-file sizes and SHA-256 hashes.
-  The client streams through a bounded pipe buffer, reports byte progress,
-  calculates a whole-archive SHA-256 digest, and propagates cancellation and
-  pipe errors. No arbitrary source path or shell command is exposed.
-- The libsu root service is not an Android `Service` subclass and is managed
-  through libsu's own binder launcher, so it is deliberately not declared as a
-  normal `<service>` component in the app manifest.
+- Added typed backup categories, app identity, archive/container manifests, path
+  validation, per-user data-root resolution and unit tests.
+- Added installed-package inventory including base/split APK metadata and
+  signing-certificate SHA-256 fingerprints.
+- Added a narrow libsu RootService/AIDL bridge with root UID and Binder caller
+  checks. It does not expose arbitrary shell commands or arbitrary filesystem
+  paths to the UI.
+- Implemented base/split APK streaming into a ZIP container with per-APK
+  checksums and a whole-container digest.
+- Implemented CE, DE, Android/data, OBB and media source planning and a
+  privileged POSIX/PAX TAR writer. The archive records file hashes, mode,
+  ownership, timestamps, SELinux context and symlink metadata; symlinks are
+  recorded rather than followed.
+- Added a preflight walk for each data category before writing its TAR entries.
+  Unsupported special filesystem nodes now mark an optional category
+  unavailable before it is written. If the tree changes during streaming, the
+  complete backup aborts instead of silently keeping a partial category.
+- Added an outer ZIP container with nested APK and data archives plus a typed
+  manifest describing checksums, selected categories, entries and unavailable
+  categories.
+- Added restore metadata preflight checks for package identity, selected
+  category coverage, unavailable categories, target user and declared nested
+  containers. These checks are metadata-only; they do not verify archive bytes.
+- Added unit tests for path safety, archive category coverage, unavailable
+  categories, package mismatch, signer mismatch, metadata and nested containers.
 
-### Not yet implemented
+### Not yet implemented / not production-ready
 
-- The full upstream privileged service, native archive implementation and
-  restore/install components have not been ported. The APK stream added here
-  is a focused first implementation, not a complete app-backup engine.
-- Added `RootApkBackupEngine` as the first concrete implementation of the
-  `RootBackupEngine` contract. It accepts an APK-only selection, verifies root
-  access and current-user inventory, streams the archive, and returns typed
-  APK artifact metadata. It deliberately rejects non-APK selections and does
-  not pretend that APK-only output is a full app backup.
-- The APK engine is not yet wired into the app UI, a persistent local archive
-  destination, or TeleDrive's upload/transfer pipeline.
-- CE/DE, Android/data, OBB and media file streaming/archive creation are not
-  implemented. Restore, APK install sessions, metadata/SELinux repair,
-  rollback, and operation journaling are also not implemented.
-- CI/device verification for this new APK stream is pending. Do not treat the
-  feature as production-ready until the branch build and rooted-device tests
-  pass, including base-only and multi-split packages, package-manager lookup
-  failures, cancellation, and incomplete-pipe failure cases.
+- Restore is deliberately disabled. There is no APK install session, data
+  extraction, CE/DE replacement, external-data restore, metadata/SELinux
+  repair, safety snapshot, rollback or operation journal yet.
+- The archive preflight currently validates declared manifest coverage only.
+  A streaming archive verifier still needs to verify the outer ZIP structure,
+  nested container digests, TAR entry paths/types and every file checksum
+  before any destructive restore operation.
+- The feature is not connected to Android UI, persistent backup history or
+  TeleDrive's upload/download transfer queue.
+- Runtime permissions and app-ops export are not implemented.
+- Special filesystem nodes (socket/FIFO/device) are not archived. Optional
+  categories containing them are marked unavailable; if a filesystem race
+  introduces one after preflight, the backup aborts.
+- Rooted-device testing is still required for base-only and split APKs,
+  CE/DE access, scoped-storage paths, large files, cancellation, SELinux
+  metadata and filesystem race handling. A successful CI build alone does not
+  prove correct behavior on a rooted device.
 
 ## Acceptance criteria
 
