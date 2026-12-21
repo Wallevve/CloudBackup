@@ -6,6 +6,8 @@ import android.os.IBinder
 import android.os.Process
 import android.system.Os
 import android.system.OsConstants
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupCategory
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupPathResolver
 import com.topjohnwu.superuser.ipc.RootService
 
 /**
