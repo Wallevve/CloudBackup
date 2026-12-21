@@ -287,6 +287,14 @@ object RootBackupRestorePreflight {
             return RootBackupPreflightResult.Rejected("The archive does not declare any verified containers.")
         }
         val declaredContainers = manifest.containers.map { it.archivePath }.toSet()
+        if (RootBackupCategory.APK in requestedCategories &&
+            manifest.containers.none { it.archivePath == APK_CONTAINER_PATH && it.contentType == "application/zip" }) {
+            return RootBackupPreflightResult.Rejected("The APK archive container is missing or has an unexpected content type.")
+        }
+        if (requestedCategories.any { it in DATA_CATEGORIES } &&
+            manifest.containers.none { it.archivePath == DATA_CONTAINER_PATH && it.contentType == "application/x-tar" }) {
+            return RootBackupPreflightResult.Rejected("The app-data TAR container is missing or has an unexpected content type.")
+        }
         if (requestedCategories.any { it in DATA_CATEGORIES } &&
             manifest.entries.any { it.category in requestedCategories && it.containerPath !in declaredContainers }) {
             return RootBackupPreflightResult.Rejected("A requested data entry references an undeclared container.")
@@ -297,6 +305,9 @@ object RootBackupRestorePreflight {
             RootBackupPreflightResult.Compatible
         }
     }
+
+    private const val APK_CONTAINER_PATH = "apks.zip"
+    private const val DATA_CONTAINER_PATH = "data.tar"
 
     private val DATA_CATEGORIES = setOf(
         RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
