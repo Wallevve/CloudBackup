@@ -24,8 +24,10 @@ class RootBackupRootServiceClient(context: Context) {
 
     suspend fun checkRootAccess(): RootAccessState = try {
         withBoundService { service ->
-            val uid = withContext(Dispatchers.IO) { service.effectiveUid }
-            if (uid == Process.ROOT_UID) RootAccessState.Available
+            val rootState = withContext(Dispatchers.IO) {
+                service.isRootProcess() && service.getEffectiveUid() == Process.ROOT_UID
+            }
+            if (rootState) RootAccessState.Available
             else RootAccessState.PermissionDenied
         }
     } catch (error: SecurityException) {
