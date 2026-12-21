@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.Process
 import com.topjohnwu.superuser.ipc.RootService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -30,6 +31,9 @@ class RootBackupRootServiceClient(context: Context) {
             if (rootState) RootAccessState.Available
             else RootAccessState.PermissionDenied
         }
+    } catch (error: CancellationException) {
+        // Preserve structured-concurrency cancellation instead of reporting it as a root error.
+        throw error
     } catch (error: SecurityException) {
         RootAccessState.PermissionDenied
     } catch (error: Throwable) {
