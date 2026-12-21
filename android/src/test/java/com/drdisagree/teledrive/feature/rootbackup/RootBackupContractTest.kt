@@ -125,6 +125,61 @@ class RootBackupContractTest {
         assertTrue(result is RootBackupPreflightResult.Rejected)
     }
 
+
+    @Test
+    fun dataEntriesPreserveFilesystemMetadataAndNestedContainer() {
+        val entry = RootBackupEntry(
+            category = RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+            relativePath = "files/prefs.xml",
+            archivePath = "data/ce/files/prefs.xml",
+            sizeBytes = 128,
+            sha256 = "c".repeat(64),
+            mode = 0x1A0,
+            ownerUid = 10123,
+            ownerGid = 10123,
+            modifiedTimeEpochMillis = 1_700_000_000_000,
+            fileType = "file",
+            containerPath = "data.tar",
+        )
+        val manifest = RootBackupManifest(
+            createdAtEpochMillis = 1,
+            app = identity("a".repeat(64)),
+            selection = RootBackupSelection(setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA)),
+            entries = listOf(entry),
+            containers = listOf(
+                RootBackupContainerArtifact(
+                    archivePath = "data.tar",
+                    sizeBytes = 1024,
+                    sha256 = "d".repeat(64),
+                    contentType = "application/x-tar",
+                )
+            ),
+        )
+        assertEquals(10123, manifest.entries.single().ownerGid)
+        assertEquals("data.tar", manifest.entries.single().containerPath)
+    }
+
+    @Test
+    fun manifestRejectsUnknownNestedArchiveContainer() {
+        assertTrue(runCatching {
+            RootBackupManifest(
+                createdAtEpochMillis = 1,
+                app = identity("a".repeat(64)),
+                selection = RootBackupSelection(setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA)),
+                entries = listOf(
+                    RootBackupEntry(
+                        category = RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                        relativePath = "files",
+                        archivePath = "data/ce/files",
+                        sizeBytes = 0,
+                        sha256 = "b".repeat(64),
+                        containerPath = "missing.tar",
+                    )
+                ),
+            )
+        }.isFailure)
+    }
+
     private fun identity(signer: String) = RootBackupAppIdentity(
         packageName = "com.example.app",
         userId = 0,
