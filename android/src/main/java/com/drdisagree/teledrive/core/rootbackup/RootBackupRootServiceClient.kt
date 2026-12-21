@@ -8,6 +8,8 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.topjohnwu.superuser.ipc.RootService
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupCategory
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -150,6 +152,141 @@ class RootBackupRootServiceClient(context: Context) {
         }
     }
 
+
+    /**
+     * Streams selected app-data roots as a metadata-preserving POSIX/PAX tar archive.
+     * The root service accepts only package/user/category identifiers, never caller paths.
+     */
+    suspend fun backupPackageDataArchive(
+        packageName: String,
+        userId: Int,
+        categories: Set<RootBackupCategory>,
+        destination: OutputStream,
+        onProgress: (archiveBytesWritten: Long) -> Unit = {}
+    ): PackageDataArchiveResult {
+        require(PACKAGE_NAME.matches(packageName)) { "Invalid Android package name." }
+        require(userId >= 0) { "Android user ID cannot be negative." }
+        require(categories.isNotEmpty()) { "At least one data category must be selected." }
+        require(categories.none { it == RootBackupCategory.APK || it == RootBackupCategory.RUNTIME_STATE }) {
+            "Only filesystem data categories can be sent to the data archive service."
+        }
+
+        return withBoundService { service ->
+            coroutineScope {
+                val pipe = withContext(Dispatchers.IO) { ParcelFileDescriptor.createPipe() }
+                val readSide = pipe[0]
+                val writeSide = pipe[1]
+                val copyJob = async(Dispatchers.IO) {
+                    ParcelFileDescriptor.AutoCloseInputStream(readSide).use { input ->
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        val buffer = ByteArray(TRANSFER_BUFFER_SIZE)
+                        var copied = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            destination.write(buffer, 0, count)
+                            digest.update(buffer, 0, count)
+                            copied += count
+                            onProgress(copied)
+                        }
+                        destination.flush()
+                        ApkArchiveCopy(copied, digest.digest().toHex())
+                    }
+                }
+                val rootJob = async(Dispatchers.IO) {
+                    try {
+                        service.writePackageDataArchive(
+                            packageName,
+                            userId,
+                            categories.map { it.name }.toTypedArray(),
+                            writeSide
+                        )
+                    } finally {
+                        runCatching { writeSide.close() }
+                    }
+                }
+
+                try {
+                    val rootManifest = rootJob.await()
+                    val copied = copyJob.await()
+                    val manifest = JSONObject(rootManifest)
+                    check(manifest.optInt("schemaVersion") == DATA_ARCHIVE_SCHEMA_VERSION) {
+                        "Unsupported app-data archive manifest version."
+                    }
+                    check(manifest.optString("packageName") == packageName &&
+                        manifest.optInt("userId", -1) == userId) {
+                        "App-data archive identity does not match the request."
+                    }
+                    val returnedCategories = manifest.getJSONArray("categories")
+                    val returnedSet = buildSet {
+                        for (index in 0 until returnedCategories.length()) {
+                            add(RootBackupCategory.valueOf(returnedCategories.getString(index)))
+                        }
+                    }
+                    check(returnedSet == categories) { "App-data archive category selection mismatch." }
+
+                    val rawEntries = manifest.getJSONArray("entries")
+                    val entries = buildList {
+                        for (index in 0 until rawEntries.length()) {
+                            val item = rawEntries.getJSONObject(index)
+                            val archivePath = item.getString("archivePath")
+                            val relativePath = item.getString("relativePath")
+                            check(com.drdisagree.teledrive.feature.rootbackup.ArchivePathSafety
+                                .isSafeRelativePath(archivePath) &&
+                                com.drdisagree.teledrive.feature.rootbackup.ArchivePathSafety
+                                    .isSafeRelativePath(relativePath)) {
+                                "Unsafe path in app-data archive manifest."
+                            }
+                            val category = RootBackupCategory.valueOf(item.getString("category"))
+                            check(category in categories) { "Unselected category found in app-data archive." }
+                            val type = item.optString("type")
+                            val linkTarget = if (item.isNull("linkTarget")) null else item.getString("linkTarget")
+                            add(
+                                RootBackupEntry(
+                                    category = category,
+                                    relativePath = relativePath,
+                                    archivePath = archivePath,
+                                    sizeBytes = item.getLong("sizeBytes"),
+                                    sha256 = item.getString("sha256"),
+                                    mode = item.optInt("mode").takeIf { item.has("mode") },
+                                    ownerUid = item.optInt("ownerUid").takeIf { item.has("ownerUid") },
+                                    selinuxContext = if (item.isNull("selinuxContext")) null else item.getString("selinuxContext"),
+                                    ownerGid = item.optInt("ownerGid").takeIf { item.has("ownerGid") },
+                                    modifiedTimeEpochMillis = item.optLong("modifiedTimeEpochMillis").takeIf { item.has("modifiedTimeEpochMillis") },
+                                    fileType = type.takeIf { it.isNotBlank() },
+                                    linkTarget = linkTarget,
+                                    containerPath = DATA_ARCHIVE_CONTAINER_PATH
+                                )
+                            )
+                        }
+                    }
+                    val rawUnavailable = manifest.optJSONObject("unavailable") ?: JSONObject()
+                    val unavailable = buildMap {
+                        rawUnavailable.keys().forEach { key ->
+                            put(RootBackupCategory.valueOf(key), rawUnavailable.getString(key))
+                        }
+                    }
+                    PackageDataArchiveResult(
+                        packageName = packageName,
+                        userId = userId,
+                        archiveBytes = copied.bytes,
+                        archiveSha256 = copied.sha256,
+                        entries = entries,
+                        unavailable = unavailable
+                    )
+                } catch (error: Throwable) {
+                    rootJob.cancel()
+                    copyJob.cancel()
+                    runCatching { readSide.close() }
+                    runCatching { writeSide.close() }
+                    if (error is CancellationException) throw error
+                    throw IllegalStateException("App-data archive streaming failed for $packageName.", error)
+                }
+            }
+        }
+    }
+
     private suspend fun <T> withBoundService(block: suspend (IRootBackupService) -> T): T {
         val bound = bind()
         return try {
@@ -242,6 +379,8 @@ class RootBackupRootServiceClient(context: Context) {
         const val BIND_TIMEOUT_MS = 20_000L
         const val TRANSFER_BUFFER_SIZE = 128 * 1024
         const val APK_ARCHIVE_SCHEMA_VERSION = 1
+        const val DATA_ARCHIVE_SCHEMA_VERSION = 1
+        const val DATA_ARCHIVE_CONTAINER_PATH = "data.tar"
         val PACKAGE_NAME = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
 
         fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
@@ -261,4 +400,13 @@ data class PackageApkArchiveResult(
     val archiveBytes: Long,
     val archiveSha256: String,
     val apks: List<PackageApkArchiveEntry>
+)
+
+data class PackageDataArchiveResult(
+    val packageName: String,
+    val userId: Int,
+    val archiveBytes: Long,
+    val archiveSha256: String,
+    val entries: List<RootBackupEntry>,
+    val unavailable: Map<RootBackupCategory, String>
 )
