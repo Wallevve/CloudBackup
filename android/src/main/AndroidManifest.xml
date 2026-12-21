@@ -293,8 +293,5 @@
             android:name=".core.update.UpdateSkipReceiver"
             android:exported="false" />
 
-        <service
-            android:name=".core.rootbackup.RootBackupRootService"
-            android:exported="true" />
     </application>
 </manifest>
