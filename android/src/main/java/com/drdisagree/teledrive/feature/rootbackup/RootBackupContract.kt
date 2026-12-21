@@ -89,6 +89,12 @@ data class RootBackupEntry(
     val mode: Int? = null,
     val ownerUid: Int? = null,
     val selinuxContext: String? = null,
+    val ownerGid: Int? = null,
+    val modifiedTimeEpochMillis: Long? = null,
+    val fileType: String? = null,
+    val linkTarget: String? = null,
+    /** Name of the nested archive containing this entry, when the backup is a container. */
+    val containerPath: String? = null,
 ) {
     init {
         require(ArchivePathSafety.isSafeRelativePath(relativePath)) {
