@@ -132,6 +132,10 @@ A backup must never be marked complete if a selected mandatory source failed.
   It cannot safely be copied as a few Kotlin files: its AIDL, native build,
   hiddenapi project, resources, dependency catalog and manifest/service
   declarations must be ported together.
+- Upstream APK backup resolves `ApplicationInfo.sourceDir` plus
+  `splitSourceDirs` for the requested package/user, then packages those paths
+  through its native archive stream. The port keeps the safer intent of that
+  flow but does not expose the upstream arbitrary-path archive API to the app.
 - `BackupAppSourceHelper` explicitly models APK, CE, DE, Android/data,
   OBB and Android/media sources.
 - `RestoreInternalDataHelper` performs in-place data replacement and
@@ -157,32 +161,46 @@ A backup must never be marked complete if a selected mandatory source failed.
   mismatch rejection.
 - Added `PackageInventoryScanner` to capture installed package version,
   target SDK, UID, base/split APK paths and signing-certificate SHA-256 digests.
-  This uses Android PackageManager and is not yet a complete root-level app
-  inventory across hidden packages or Android user profiles.
+  It now enumerates packages visible to the app using `QUERY_ALL_PACKAGES`;
+  multi-user/profile inventory and OEM-hidden packages still need dedicated
+  handling. The broad package-visibility permission may require policy
+  justification for Google Play distribution.
 - Added the `RootBackupEngine` stream-based interface. It defines backup,
   restore, root-access and progress contracts while leaving archive storage to
   TeleDrive's existing transfer layer. It is an interface only; no archive
   implementation is connected yet.
 - Added libsu 6.0.0 and enabled AIDL compilation in the Android module.
 - Added `IRootBackupService`, a narrow Binder contract, `RootBackupRootService`
-  based on libsu `RootService`, and a cancellable client. The first service
-  operations verify that the remote process is UID 0 and enumerate only the
-  known per-user app-data roots; there is no arbitrary shell or arbitrary-path
-  method.
+  based on libsu `RootService`, and a cancellable client. Service operations
+  verify that the remote process is UID 0 and enumerate only known per-user
+  app-data roots.
+- Implemented APK/split-APK archive streaming in the root process. The caller
+  supplies only a validated package name and a pipe; PackageManager resolves
+  the base and split APK paths in the privileged process. The root service
+  streams a ZIP containing `apks/base.apk`, split APKs, and
+  `META-INF/elgani/apk-manifest.json` with per-file sizes and SHA-256 hashes.
+  The client streams through a bounded pipe buffer, reports byte progress,
+  calculates a whole-archive SHA-256 digest, and propagates cancellation and
+  pipe errors. No arbitrary source path or shell command is exposed.
 - The libsu root service is not an Android `Service` subclass and is managed
   through libsu's own binder launcher, so it is deliberately not declared as a
   normal `<service>` component in the app manifest.
 
 ### Not yet implemented
 
-- The minimal libsu root-service handshake and allow-listed app-data root
-  discovery are connected, but the full upstream privileged service has not
-  been ported.
-- No APK install session, file streaming, archive creation/extraction,
-  metadata/SELinux repair, rollback, UI, or TeleDrive provider integration has
-  been implemented yet.
-- The new unit tests and Android build have not yet been run in CI/device
-  testing. This foundation must not be presented as a working backup engine.
+- The full upstream privileged service, native archive implementation and
+  restore/install components have not been ported. The APK stream added here
+  is a focused first implementation, not a complete app-backup engine.
+- APK/split APK backup is exposed as a root-service client operation, but it is
+  not yet wired into `RootBackupEngine`, the app UI, a persistent local archive
+  destination, or TeleDrive's upload/transfer pipeline.
+- CE/DE, Android/data, OBB and media file streaming/archive creation are not
+  implemented. Restore, APK install sessions, metadata/SELinux repair,
+  rollback, and operation journaling are also not implemented.
+- CI/device verification for this new APK stream is pending. Do not treat the
+  feature as production-ready until the branch build and rooted-device tests
+  pass, including base-only and multi-split packages, cancellation, and
+  incomplete-pipe failure cases.
 
 ## Acceptance criteria
 
