@@ -8,9 +8,12 @@ import com.drdisagree.teledrive.feature.rootbackup.RootBackupCategory
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupContainerArtifact
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupManifest
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupSelection
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupRestorePreflight
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupPreflightResult
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.InputStream
+import java.io.File
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
@@ -28,7 +31,9 @@ class RootApkBackupEngine(
     context: Context,
     private val rootClient: RootBackupRootServiceClient = RootBackupRootServiceClient(context),
 ) : RootBackupEngine {
-    private val inventoryScanner = PackageInventoryScanner(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val inventoryScanner = PackageInventoryScanner(appContext)
+    private val archiveVerifier = RootBackupArchiveVerifier()
 
     override suspend fun backupApp(
         packageName: String,
@@ -162,9 +167,49 @@ class RootApkBackupEngine(
         options: RestoreOptions,
         onProgress: (RestoreProgress) -> Unit
     ): RestoreResult {
-        throw UnsupportedOperationException(
-            "Restore is not enabled until archive preflight, safety snapshot and rollback are implemented."
-        )
+        val stagedArchive = File.createTempFile("elgani-restore-preflight-", ".zip", appContext.cacheDir)
+        try {
+            var copied = 0L
+            source.use { input ->
+                stagedArchive.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(128 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        copied += count
+                        require(copied <= RootBackupArchiveVerifier.DEFAULT_MAX_ARCHIVE_BYTES) {
+                            "Backup archive exceeds the configured size limit."
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+
+            val verified = archiveVerifier.verify(
+                archiveFile = stagedArchive,
+                expectedPackageName = expectedPackageName,
+                requestedCategories = options.restoreCategories,
+            )
+            when (val preflight = RootBackupRestorePreflight.checkArchive(
+                manifest = verified.manifest,
+                expectedPackageName = expectedPackageName,
+                requestedCategories = options.restoreCategories,
+                targetUserId = targetUserId,
+            )) {
+                RootBackupPreflightResult.Compatible -> Unit
+                is RootBackupPreflightResult.Rejected -> error(preflight.reason)
+                is RootBackupPreflightResult.Warning -> error(
+                    "Restore requires explicit confirmation: " + preflight.reason
+                )
+            }
+
+            throw UnsupportedOperationException(
+                "Archive integrity and compatibility checks passed, but data replacement remains disabled until safety snapshot, rollback and restore operations are implemented."
+            )
+        } finally {
+            stagedArchive.delete()
+        }
     }
 
     override suspend fun checkRootAccess(): RootAccessState = rootClient.checkRootAccess()
