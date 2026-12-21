@@ -2,7 +2,6 @@ package com.drdisagree.teledrive.core.rootbackup
 
 import android.content.Context
 import android.os.Process
-import android.os.UserHandle
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupApkArtifact
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupAppIdentity
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupCategory
@@ -35,7 +34,7 @@ class RootApkBackupEngine(
         require(selection.categories == setOf(RootBackupCategory.APK)) {
             "This engine currently supports APK and split-APK backup only."
         }
-        require(userId == UserHandle.getUserHandleForUid(Process.myUid()).identifier) {
+        require(userId == Process.myUid() / ANDROID_PER_USER_RANGE) {
             "APK inventory is currently limited to the Android user running this app."
         }
 
@@ -112,4 +111,10 @@ class RootApkBackupEngine(
     override suspend fun checkRootAccess(): RootAccessState = rootClient.checkRootAccess()
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        // Android allocates app UIDs in 100,000-UID blocks per user/profile.
+        // UserHandle's identifier accessor is hidden from the public SDK.
+        const val ANDROID_PER_USER_RANGE = 100_000
+    }
 }
