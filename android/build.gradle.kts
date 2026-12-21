@@ -169,6 +169,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.tdlib)
     implementation(libs.libsu.service)
+    implementation(libs.commons.compress)
 
     testImplementation(libs.junit)
     testImplementation(libs.koin.test)
