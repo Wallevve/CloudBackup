@@ -124,13 +124,14 @@ data class RootBackupManifest(
     val selection: RootBackupSelection,
     val apks: List<RootBackupApkArtifact> = emptyList(),
     val entries: List<RootBackupEntry> = emptyList(),
+    val containers: List<RootBackupContainerArtifact> = emptyList(),
     /** Categories the device/root service could not capture, with human-readable reasons. */
     val unavailable: Map<RootBackupCategory, String> = emptyMap(),
 ) {
     init {
         require(schemaVersion == CURRENT_SCHEMA_VERSION) { "Unsupported root backup manifest version." }
         require(createdAtEpochMillis > 0) { "Creation timestamp must be positive." }
-        require(apks.map { it.archivePath }.distinct().size == apks.size) {
+        require(containers.map { it.archivePath }.distinct().size == containers.size) {\n            "Nested archive container paths must be unique."\n        }\n        require(apks.map { it.archivePath }.distinct().size == apks.size) {
             "APK archive paths must be unique."
         }
         require(entries.map { it.archivePath }.distinct().size == entries.size) {
@@ -145,7 +146,7 @@ data class RootBackupManifest(
         require(entries.all { it.category in selection.categories }) {
             "Archive entries must belong to selected backup categories."
         }
-        require(unavailable.keys.all { it in selection.categories }) {
+        require(apks.all { artifact -> artifact.containerPath == null || artifact.containerPath in containers.map { it.archivePath } }) {\n            "APK artifact references an unknown nested archive."\n        }\n        require(entries.all { entry -> entry.containerPath == null || entry.containerPath in containers.map { it.archivePath } }) {\n            "Data entry references an unknown nested archive."\n        }\n        require(unavailable.keys.all { it in selection.categories }) {
             "Unavailable categories must have been selected."
         }
         require(unavailable.values.all(String::isNotBlank)) {
