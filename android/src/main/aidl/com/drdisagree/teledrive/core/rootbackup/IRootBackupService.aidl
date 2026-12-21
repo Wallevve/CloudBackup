@@ -13,4 +13,5 @@ interface IRootBackupService {
      * Returns the total number of source APK bytes copied.
      */
     String writePackageApkArchive(String packageName, in ParcelFileDescriptor destination);
+    String writePackageDataArchive(String packageName, int userId, in String[] categories, in ParcelFileDescriptor destination);
 }
