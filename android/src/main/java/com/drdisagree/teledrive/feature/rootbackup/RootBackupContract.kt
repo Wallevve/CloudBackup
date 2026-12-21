@@ -250,4 +250,59 @@ object RootBackupRestorePreflight {
         }
         return RootBackupPreflightResult.Compatible
     }
+
+    /**
+     * Validates the archive's declared coverage before any install, stop, delete or write.
+     * This is a metadata gate only; the archive bytes must still be checksum-verified separately.
+     */
+    fun checkArchive(
+        manifest: RootBackupManifest,
+        expectedPackageName: String,
+        requestedCategories: Set<RootBackupCategory>,
+        targetUserId: Int,
+    ): RootBackupPreflightResult {
+        if (expectedPackageName != manifest.app.packageName) {
+            return RootBackupPreflightResult.Rejected("Backup package does not match the requested package.")
+        }
+        if (targetUserId < 0) {
+            return RootBackupPreflightResult.Rejected("Target Android user ID is invalid.")
+        }
+        if (requestedCategories.isEmpty()) {
+            return RootBackupPreflightResult.Rejected("No restore categories were selected.")
+        }
+        if (!manifest.selection.categories.containsAll(requestedCategories)) {
+            return RootBackupPreflightResult.Rejected("The archive does not contain every requested category.")
+        }
+        val unavailable = requestedCategories.intersect(manifest.unavailable.keys)
+        if (unavailable.isNotEmpty()) {
+            val reasons = unavailable.sortedBy { it.name }.joinToString { category ->
+                "${category.name}: ${manifest.unavailable[category]}"
+            }
+            return RootBackupPreflightResult.Rejected("Requested backup data is unavailable: $reasons")
+        }
+        if (RootBackupCategory.APK in requestedCategories && manifest.apks.isEmpty()) {
+            return RootBackupPreflightResult.Rejected("The archive declares APK backup but contains no APK artifacts.")
+        }
+        if (manifest.containers.isEmpty()) {
+            return RootBackupPreflightResult.Rejected("The archive does not declare any verified containers.")
+        }
+        val declaredContainers = manifest.containers.map { it.archivePath }.toSet()
+        if (requestedCategories.any { it in DATA_CATEGORIES } &&
+            manifest.entries.any { it.category in requestedCategories && it.containerPath !in declaredContainers }) {
+            return RootBackupPreflightResult.Rejected("A requested data entry references an undeclared container.")
+        }
+        return if (manifest.app.userId != targetUserId) {
+            RootBackupPreflightResult.Warning("Backup belongs to a different Android user profile.")
+        } else {
+            RootBackupPreflightResult.Compatible
+        }
+    }
+
+    private val DATA_CATEGORIES = setOf(
+        RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+        RootBackupCategory.DEVICE_ENCRYPTED_DATA,
+        RootBackupCategory.EXTERNAL_DATA,
+        RootBackupCategory.OBB,
+        RootBackupCategory.MEDIA,
+    )
 }
