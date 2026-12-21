@@ -229,6 +229,62 @@ class RootBackupContractTest {
         assertTrue(result is RootBackupPreflightResult.Rejected)
     }
 
+    @Test
+    fun restoreArchivePreflightRequiresDataTarForDataCategories() {
+        val manifest = RootBackupManifest(
+            createdAtEpochMillis = 1,
+            app = identity("a".repeat(64)),
+            selection = RootBackupSelection(setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA)),
+            containers = listOf(
+                RootBackupContainerArtifact(
+                    archivePath = "apks.zip",
+                    sizeBytes = 10,
+                    sha256 = "d".repeat(64),
+                    contentType = "application/zip",
+                )
+            ),
+        )
+        val result = RootBackupRestorePreflight.checkArchive(
+            manifest = manifest,
+            expectedPackageName = "com.example.app",
+            requestedCategories = setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA),
+            targetUserId = 0,
+        )
+        assertTrue(result is RootBackupPreflightResult.Rejected)
+    }
+
+    @Test
+    fun restoreArchivePreflightRequiresApkZipForApkCategory() {
+        val manifest = RootBackupManifest(
+            createdAtEpochMillis = 1,
+            app = identity("a".repeat(64)),
+            selection = RootBackupSelection(setOf(RootBackupCategory.APK)),
+            apks = listOf(
+                RootBackupApkArtifact(
+                    splitName = null,
+                    archivePath = "apks/base.apk",
+                    sha256 = "a".repeat(64),
+                    containerPath = "apks.zip",
+                )
+            ),
+            containers = listOf(
+                RootBackupContainerArtifact(
+                    archivePath = "data.tar",
+                    sizeBytes = 10,
+                    sha256 = "d".repeat(64),
+                    contentType = "application/x-tar",
+                )
+            ),
+        )
+        val result = RootBackupRestorePreflight.checkArchive(
+            manifest = manifest,
+            expectedPackageName = "com.example.app",
+            requestedCategories = setOf(RootBackupCategory.APK),
+            targetUserId = 0,
+        )
+        assertTrue(result is RootBackupPreflightResult.Rejected)
+    }
+
     private fun dataManifest() = RootBackupManifest(
         createdAtEpochMillis = 1,
         app = identity("a".repeat(64)),
