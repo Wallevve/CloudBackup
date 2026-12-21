@@ -164,6 +164,7 @@ dependencies {
     implementation(libs.androidx.exifinterface)
     implementation(libs.zxing.core)
     implementation(libs.tdlib)
+    implementation(libs.libsu.service)
 
     testImplementation(libs.junit)
     testImplementation(libs.koin.test)
