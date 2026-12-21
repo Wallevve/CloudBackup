@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.OutputStream
 import java.security.MessageDigest
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -101,13 +102,41 @@ class RootBackupRootServiceClient(context: Context) {
                 }
 
                 try {
-                    val sourceBytes = rootJob.await()
+                    val rootManifest = rootJob.await()
                     val copied = copyJob.await()
+                    val manifest = JSONObject(rootManifest)
+                    check(manifest.optInt("schemaVersion") == APK_ARCHIVE_SCHEMA_VERSION) {
+                        "Unsupported APK archive manifest version."
+                    }
+                    check(manifest.optString("packageName") == packageName) {
+                        "APK archive package identity does not match the request."
+                    }
+                    val apkArray = manifest.getJSONArray("apks")
+                    val apks = buildList {
+                        for (index in 0 until apkArray.length()) {
+                            val item = apkArray.getJSONObject(index)
+                            val archivePath = item.getString("archivePath")
+                            check(com.drdisagree.teledrive.feature.rootbackup.ArchivePathSafety
+                                .isSafeRelativePath(archivePath)) {
+                                "Unsafe APK archive path in root manifest."
+                            }
+                            add(
+                                PackageApkArchiveEntry(
+                                    archivePath = archivePath,
+                                    splitName = item.optString("splitName").takeUnless { it == "null" || it.isEmpty() },
+                                    sizeBytes = item.getLong("sizeBytes"),
+                                    sha256 = item.getString("sha256")
+                                )
+                            )
+                        }
+                    }
+                    check(apks.isNotEmpty()) { "Root service returned an empty APK archive." }
                     PackageApkArchiveResult(
                         packageName = packageName,
-                        sourceApkBytes = sourceBytes,
+                        sourceApkBytes = manifest.getLong("totalSourceBytes"),
                         archiveBytes = copied.bytes,
-                        archiveSha256 = copied.sha256
+                        archiveSha256 = copied.sha256,
+                        apks = apks
                     )
                 } catch (error: Throwable) {
                     rootJob.cancel()
@@ -212,15 +241,24 @@ class RootBackupRootServiceClient(context: Context) {
     private companion object {
         const val BIND_TIMEOUT_MS = 20_000L
         const val TRANSFER_BUFFER_SIZE = 128 * 1024
+        const val APK_ARCHIVE_SCHEMA_VERSION = 1
         val PACKAGE_NAME = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
 
         fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
     }
 }
 
+data class PackageApkArchiveEntry(
+    val archivePath: String,
+    val splitName: String?,
+    val sizeBytes: Long,
+    val sha256: String
+)
+
 data class PackageApkArchiveResult(
     val packageName: String,
     val sourceApkBytes: Long,
     val archiveBytes: Long,
-    val archiveSha256: String
+    val archiveSha256: String,
+    val apks: List<PackageApkArchiveEntry>
 )
