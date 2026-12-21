@@ -61,24 +61,32 @@ internal class RootBackupDataArchiveWriter {
                 }
 
                 val categoryPath = archiveCategoryPath(candidate.category)
+                try {
+                    // Preflight the entire category before writing any TAR entries. This avoids
+                    // producing a deceptively partial category when a special node is present.
+                    validateTree(root, root)
+                } catch (error: UnsupportedFileTypeException) {
+                    if (candidate.required) throw error
+                    unavailable.put(candidate.category.name, error.message ?: "Unsupported filesystem entry.")
+                    continue
+                }
+
                 val rootEntry = TarArchiveEntry("data/$categoryPath/", true).apply {
                     applyMetadata(this, rootStat, root.path)
                 }
                 tar.putArchiveEntry(rootEntry)
                 tar.closeArchiveEntry()
 
-                try {
-                    appendDirectory(
-                        tar = tar,
-                        root = root,
-                        current = root,
-                        category = candidate.category,
-                        categoryPath = categoryPath,
-                        manifestEntries = manifestEntries,
-                    )
-                } catch (error: UnsupportedFileTypeException) {
-                    unavailable.put(candidate.category.name, error.message ?: "Unsupported filesystem entry.")
-                }
+                // If the tree changes after preflight, fail the whole archive rather than
+                // silently retaining a partially written category.
+                appendDirectory(
+                    tar = tar,
+                    root = root,
+                    current = root,
+                    category = candidate.category,
+                    categoryPath = categoryPath,
+                    manifestEntries = manifestEntries,
+                )
             }
 
             val manifest = JSONObject()
@@ -102,6 +110,32 @@ internal class RootBackupDataArchiveWriter {
             tar.closeArchiveEntry()
             tar.finish()
             return manifest.toString()
+        }
+    }
+
+    /**
+     * Walks without following symlinks and rejects special nodes before any bytes for the
+     * category are committed to the TAR stream. A later filesystem race is handled fail-closed
+     * by appendDirectory(), which aborts the complete backup.
+     */
+    private fun validateTree(root: File, current: File) {
+        val childNames = current.list()?.sorted()
+            ?: throw IllegalStateException("Unable to list app-data directory: ${current.path}")
+        for (childName in childNames) {
+            require(childName.isNotEmpty() && childName != "." && childName != ".." &&
+                '/' !in childName && '\\' !in childName && '\u0000' !in childName) {
+                "Unsafe filesystem entry name."
+            }
+            val child = File(current, childName)
+            val stat = Os.lstat(child.path)
+            when {
+                OsConstants.S_ISDIR(stat.st_mode) -> validateTree(root, child)
+                OsConstants.S_ISLNK(stat.st_mode) -> Unit
+                OsConstants.S_ISREG(stat.st_mode) -> Unit
+                else -> throw UnsupportedFileTypeException(
+                    "Category contains a socket, FIFO, or device node that cannot be safely restored: ${child.relativeTo(root).invariantSeparatorsPath}"
+                )
+            }
         }
     }
 
