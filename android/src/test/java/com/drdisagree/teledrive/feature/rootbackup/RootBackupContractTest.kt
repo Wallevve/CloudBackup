@@ -58,6 +58,48 @@ class RootBackupContractTest {
     }
 
     @Test
+    fun apkArtifactsRequireSafeArchivePathsAndSha256Digests() {
+        val valid = RootBackupApkArtifact(
+            splitName = null,
+            archivePath = "apks/base.apk",
+            sha256 = "a".repeat(64),
+        )
+        assertEquals("apks/base.apk", valid.archivePath)
+        assertTrue(runCatching {
+            RootBackupApkArtifact(
+                splitName = "config.en",
+                archivePath = "../base.apk",
+                sha256 = "b".repeat(64),
+            )
+        }.isFailure)
+        assertTrue(runCatching {
+            RootBackupApkArtifact(
+                splitName = "config.en",
+                archivePath = "apks/split.apk",
+                sha256 = "not-a-digest",
+            )
+        }.isFailure)
+    }
+
+    @Test
+    fun apkArtifactsAreOnlyAllowedWhenApkBackupWasSelected() {
+        assertTrue(runCatching {
+            RootBackupManifest(
+                createdAtEpochMillis = 1,
+                app = identity("a".repeat(64)),
+                selection = RootBackupSelection(setOf(RootBackupCategory.OBB)),
+                apks = listOf(
+                    RootBackupApkArtifact(
+                        splitName = null,
+                        archivePath = "apks/base.apk",
+                        sha256 = "b".repeat(64),
+                    ),
+                ),
+            )
+        }.isFailure)
+    }
+
+    @Test
     fun appDataRootResolverRejectsUnsafePackageNamesAndUsers() {
         assertTrue(runCatching {
             RootBackupPathResolver.deviceRoot(
