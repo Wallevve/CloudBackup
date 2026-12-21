@@ -184,6 +184,9 @@ jobs:
 
   macos:
     name: macOS
+    # Keep macOS packaging on master; feature-branch PR checks validate Android,
+    # Windows and Linux without a queued/cancelled macOS runner blocking review.
+    if: github.ref == 'refs/heads/master'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
