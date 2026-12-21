@@ -133,7 +133,8 @@ data class RootBackupManifest(
         require(createdAtEpochMillis > 0) { "Creation timestamp must be positive." }
         require(containers.map { it.archivePath }.distinct().size == containers.size) {
             "Nested archive container paths must be unique."
-        }\n        require(apks.map { it.archivePath }.distinct().size == apks.size) {
+        }
+        require(apks.map { it.archivePath }.distinct().size == apks.size) {
             "APK archive paths must be unique."
         }
         require(entries.map { it.archivePath }.distinct().size == entries.size) {
