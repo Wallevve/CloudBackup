@@ -132,6 +132,10 @@ internal class RootBackupDataArchiveWriter {
                     }
                     tar.putArchiveEntry(entry)
                     tar.closeArchiveEntry()
+                    manifestEntries.put(
+                        entryManifest(category, relativePath, archivePath, 0L, sha256(ByteArray(0)), stat, child.path)
+                            .put("type", "directory")
+                    )
                     appendDirectory(tar, root, child, category, categoryPath, manifestEntries)
                 }
                 OsConstants.S_ISLNK(stat.st_mode) -> {
