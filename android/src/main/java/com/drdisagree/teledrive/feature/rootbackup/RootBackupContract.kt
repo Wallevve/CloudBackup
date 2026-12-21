@@ -62,6 +62,8 @@ data class RootBackupApkArtifact(
     /** Path inside the archive, never a device filesystem path. */
     val archivePath: String,
     val sha256: String,
+    /** Nested archive path containing this APK artifact, if applicable. */
+    val containerPath: String? = null,
 ) {
     init {
         require(ArchivePathSafety.isSafeRelativePath(archivePath)) {
@@ -69,6 +71,9 @@ data class RootBackupApkArtifact(
         }
         require(Regex("^[A-Fa-f0-9]{64}$").matches(sha256)) {
             "APK checksum must be a SHA-256 hex string."
+        }
+        require(containerPath == null || ArchivePathSafety.isSafeRelativePath(containerPath)) {
+            "Unsafe nested archive path."
         }
     }
 }
@@ -97,6 +102,11 @@ data class RootBackupEntry(
             "Entry checksum must be a SHA-256 hex string."
         }
         require(ownerUid == null || ownerUid >= 0) { "Owner UID cannot be negative." }
+        require(ownerGid == null || ownerGid >= 0) { "Owner GID cannot be negative." }
+        require(modifiedTimeEpochMillis == null || modifiedTimeEpochMillis >= 0) { "Modification time cannot be negative." }
+        require(fileType == null || fileType in setOf("file", "directory", "symlink")) { "Unsupported archive entry type." }
+        require(linkTarget == null || fileType == "symlink") { "Only symlink entries can have a link target." }
+        require(containerPath == null || ArchivePathSafety.isSafeRelativePath(containerPath)) { "Unsafe nested archive path." }
     }
 }
 
