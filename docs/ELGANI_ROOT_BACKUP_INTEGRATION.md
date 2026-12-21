@@ -191,16 +191,20 @@ A backup must never be marked complete if a selected mandatory source failed.
 - The full upstream privileged service, native archive implementation and
   restore/install components have not been ported. The APK stream added here
   is a focused first implementation, not a complete app-backup engine.
-- APK/split APK backup is exposed as a root-service client operation, but it is
-  not yet wired into `RootBackupEngine`, the app UI, a persistent local archive
+- Added `RootApkBackupEngine` as the first concrete implementation of the
+  `RootBackupEngine` contract. It accepts an APK-only selection, verifies root
+  access and current-user inventory, streams the archive, and returns typed
+  APK artifact metadata. It deliberately rejects non-APK selections and does
+  not pretend that APK-only output is a full app backup.
+- The APK engine is not yet wired into the app UI, a persistent local archive
   destination, or TeleDrive's upload/transfer pipeline.
 - CE/DE, Android/data, OBB and media file streaming/archive creation are not
   implemented. Restore, APK install sessions, metadata/SELinux repair,
   rollback, and operation journaling are also not implemented.
 - CI/device verification for this new APK stream is pending. Do not treat the
   feature as production-ready until the branch build and rooted-device tests
-  pass, including base-only and multi-split packages, cancellation, and
-  incomplete-pipe failure cases.
+  pass, including base-only and multi-split packages, package-manager lookup
+  failures, cancellation, and incomplete-pipe failure cases.
 
 ## Acceptance criteria
 
