@@ -180,6 +180,79 @@ class RootBackupContractTest {
         }.isFailure)
     }
 
+    @Test
+    fun restoreArchivePreflightRejectsUnselectedCategories() {
+        val manifest = dataManifest()
+        val result = RootBackupRestorePreflight.checkArchive(
+            manifest = manifest,
+            expectedPackageName = "com.example.app",
+            requestedCategories = setOf(RootBackupCategory.APK),
+            targetUserId = 0,
+        )
+        assertTrue(result is RootBackupPreflightResult.Rejected)
+    }
+
+    @Test
+    fun restoreArchivePreflightRejectsUnavailableCategories() {
+        val base = dataManifest()
+        val manifest = base.copy(
+            unavailable = mapOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA to "Source was not readable.")
+        )
+        val result = RootBackupRestorePreflight.checkArchive(
+            manifest = manifest,
+            expectedPackageName = "com.example.app",
+            requestedCategories = setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA),
+            targetUserId = 0,
+        )
+        assertTrue(result is RootBackupPreflightResult.Rejected)
+    }
+
+    @Test
+    fun restoreArchivePreflightAcceptsDeclaredAndAvailableDataCategory() {
+        val result = RootBackupRestorePreflight.checkArchive(
+            manifest = dataManifest(),
+            expectedPackageName = "com.example.app",
+            requestedCategories = setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA),
+            targetUserId = 0,
+        )
+        assertTrue(result is RootBackupPreflightResult.Compatible)
+    }
+
+    @Test
+    fun restoreArchivePreflightRejectsPackageMismatch() {
+        val result = RootBackupRestorePreflight.checkArchive(
+            manifest = dataManifest(),
+            expectedPackageName = "com.other.app",
+            requestedCategories = setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA),
+            targetUserId = 0,
+        )
+        assertTrue(result is RootBackupPreflightResult.Rejected)
+    }
+
+    private fun dataManifest() = RootBackupManifest(
+        createdAtEpochMillis = 1,
+        app = identity("a".repeat(64)),
+        selection = RootBackupSelection(setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA)),
+        entries = listOf(
+            RootBackupEntry(
+                category = RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                relativePath = "files/prefs.xml",
+                archivePath = "data/ce/files/prefs.xml",
+                sizeBytes = 1,
+                sha256 = "b".repeat(64),
+                containerPath = "data.tar",
+            )
+        ),
+        containers = listOf(
+            RootBackupContainerArtifact(
+                archivePath = "data.tar",
+                sizeBytes = 1024,
+                sha256 = "c".repeat(64),
+                contentType = "application/x-tar",
+            )
+        ),
+    )
+
     private fun identity(signer: String) = RootBackupAppIdentity(
         packageName = "com.example.app",
         userId = 0,
