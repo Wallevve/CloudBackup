@@ -35,14 +35,9 @@ class RootBackupRootService : RootService() {
             check(Process.myUid() == Process.ROOT_UID) { "Root privileges are not active." }
 
             return buildList {
-                val external = "/storage/emulated/$userId/Android"
-                val candidates = listOf(
-                    "/data/user/$userId/$packageName",
-                    "/data/user_de/$userId/$packageName",
-                    "$external/data/$packageName",
-                    "$external/obb/$packageName",
-                    "$external/media/$packageName",
-                )
+                val candidates = RootBackupCategory.values().mapNotNull { category ->
+                    RootBackupPathResolver.deviceRoot(category, packageName, userId)
+                }
                 candidates.forEach { path ->
                     if (isExistingDirectory(path)) add(path)
                 }
@@ -62,7 +57,4 @@ class RootBackupRootService : RootService() {
         }.getOrDefault(false)
     }
 
-    private companion object {
-        val PACKAGE_NAME = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
-    }
 }
