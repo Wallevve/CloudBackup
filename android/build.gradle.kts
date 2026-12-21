@@ -41,11 +41,14 @@ android {
         }
     }
 
-    val ciKeystore = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    val ciKeystore = System.getenv("KEYSTORE_FILE")
+        ?.takeIf { it.isNotBlank() }
+        ?.let(::file)
+        ?.takeIf { it.isFile }
     signingConfigs {
         create("release") {
             if (ciKeystore != null) {
-                storeFile = file(ciKeystore)
+                storeFile = ciKeystore
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
@@ -53,10 +56,10 @@ android {
         }
     }
     buildTypes {
+        // Debug builds use Android's standard debug keystore. Never sign them with
+        // release credentials supplied by CI.
         debug {
-            if (ciKeystore != null) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            // Intentionally retain the default debug signing configuration.
         }
         release {
             isMinifyEnabled = true
