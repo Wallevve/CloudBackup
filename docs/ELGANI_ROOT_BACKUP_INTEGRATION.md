@@ -161,13 +161,24 @@ A backup must never be marked complete if a selected mandatory source failed.
   inventory across hidden packages or Android user profiles.
 - Added the `RootBackupEngine` stream-based interface. It defines backup,
   restore, root-access and progress contracts while leaving archive storage to
-  TeleDrive's existing transfer layer. It is an interface only; no privileged
+  TeleDrive's existing transfer layer. It is an interface only; no archive
   implementation is connected yet.
+- Added libsu 6.0.0 and enabled AIDL compilation in the Android module.
+- Added `IRootBackupService`, a narrow Binder contract, `RootBackupRootService`
+  based on libsu `RootService`, and a cancellable client. The first service
+  operations verify that the remote process is UID 0 and enumerate only the
+  known per-user app-data roots; there is no arbitrary shell or arbitrary-path
+  method.
+- The libsu root service is not an Android `Service` subclass and is managed
+  through libsu's own binder launcher, so it is deliberately not declared as a
+  normal `<service>` component in the app manifest.
 
 ### Not yet implemented
 
-- No privileged root service has been ported or connected.
-- No APK inventory/install session, file streaming, archive creation/extraction,
+- The minimal libsu root-service handshake and allow-listed app-data root
+  discovery are connected, but the full upstream privileged service has not
+  been ported.
+- No APK install session, file streaming, archive creation/extraction,
   metadata/SELinux repair, rollback, UI, or TeleDrive provider integration has
   been implemented yet.
 - The new unit tests and Android build have not yet been run in CI/device
