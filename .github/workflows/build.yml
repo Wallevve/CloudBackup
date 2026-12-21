@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [master]
+    branches: [master, feature/elgani-full-root-backup]
     paths-ignore:
       - "**.md"
       - "**.yml"
