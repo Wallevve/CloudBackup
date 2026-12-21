@@ -7,7 +7,6 @@ import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import com.topjohnwu.superuser.ipc.RootService
-import java.io.File
 
 /**
  * Small, allow-listed root IPC surface.
@@ -30,8 +29,6 @@ class RootBackupRootService : RootService() {
 
         override fun getAvailableAppDataRoots(packageName: String, userId: Int): MutableList<String> {
             enforceAppCaller()
-            require(PACKAGE_NAME.matches(packageName)) { "Invalid Android package name." }
-            require(userId >= 0) { "Android user ID cannot be negative." }
             check(Process.myUid() == Process.ROOT_UID) { "Root privileges are not active." }
 
             return buildList {
