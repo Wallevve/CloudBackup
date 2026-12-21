@@ -58,6 +58,24 @@ class RootBackupContractTest {
     }
 
     @Test
+    fun appDataRootResolverRejectsUnsafePackageNamesAndUsers() {
+        assertTrue(runCatching {
+            RootBackupPathResolver.deviceRoot(
+                RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                "../com.example.app",
+                0,
+            )
+        }.isFailure)
+        assertTrue(runCatching {
+            RootBackupPathResolver.deviceRoot(
+                RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                "com.example.app",
+                -1,
+            )
+        }.isFailure)
+    }
+
+    @Test
     fun restoreRejectsDifferentSigningCertificate() {
         val original = identity("a".repeat(64))
         val differentSigner = identity("b".repeat(64))
