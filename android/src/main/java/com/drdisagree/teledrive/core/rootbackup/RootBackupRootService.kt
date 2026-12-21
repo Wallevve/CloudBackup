@@ -57,7 +57,7 @@ class RootBackupRootService : RootService() {
         override fun writePackageApkArchive(
             packageName: String,
             destination: ParcelFileDescriptor
-        ): Long {
+        ): String {
             enforceAppCaller()
             check(Process.myUid() == Process.ROOT_UID) { "Root privileges are not active." }
             require(PACKAGE_NAME.matches(packageName)) { "Invalid Android package name." }
@@ -111,13 +111,14 @@ class RootBackupRootService : RootService() {
                 val archiveManifest = JSONObject()
                     .put("schemaVersion", APK_ARCHIVE_SCHEMA_VERSION)
                     .put("packageName", packageName)
+                    .put("totalSourceBytes", totalSourceBytes)
                     .put("apks", manifestEntries)
                 zip.putNextEntry(ZipEntry(APK_ARCHIVE_MANIFEST_PATH))
                 zip.write(archiveManifest.toString().toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
                 zip.finish()
+                return archiveManifest.toString()
             }
-            return totalSourceBytes
         }
 
         private fun resolveApkSources(appInfo: ApplicationInfo): List<ApkSource> {
