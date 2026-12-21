@@ -117,6 +117,21 @@ data class RootBackupEntry(
 }
 
 @Serializable
+data class RootBackupContainerArtifact(
+    val archivePath: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val contentType: String,
+) {
+    init {
+        require(ArchivePathSafety.isSafeRelativePath(archivePath)) { "Unsafe container archive path." }
+        require(sizeBytes >= 0) { "Container size cannot be negative." }
+        require(Regex("^[A-Fa-f0-9]{64}$").matches(sha256)) { "Container checksum must be SHA-256." }
+        require(contentType.isNotBlank()) { "Container content type is required." }
+    }
+}
+
+@Serializable
 data class RootBackupManifest(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val createdAtEpochMillis: Long,
@@ -151,9 +166,11 @@ data class RootBackupManifest(
         }
         require(apks.all { artifact -> artifact.containerPath == null || artifact.containerPath in containers.map { it.archivePath } }) {
             "APK artifact references an unknown nested archive."
-        }\n        require(entries.all { entry -> entry.containerPath == null || entry.containerPath in containers.map { it.archivePath } }) {
+        }
+        require(entries.all { entry -> entry.containerPath == null || entry.containerPath in containers.map { it.archivePath } }) {
             "Data entry references an unknown nested archive."
-        }\n        require(unavailable.keys.all { it in selection.categories }) {
+        }
+        require(unavailable.keys.all { it in selection.categories }) {
             "Unavailable categories must have been selected."
         }
         require(unavailable.values.all(String::isNotBlank)) {
