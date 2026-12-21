@@ -264,7 +264,6 @@ class RootBackupContractTest {
                     splitName = null,
                     archivePath = "apks/base.apk",
                     sha256 = "a".repeat(64),
-                    containerPath = "apks.zip",
                 )
             ),
             containers = listOf(
