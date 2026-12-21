@@ -54,6 +54,19 @@ class RootBackupRootService : RootService() {
             }.toMutableList()
         }
 
+        override fun writePackageDataArchive(
+            packageName: String,
+            userId: Int,
+            categories: Array<out String>,
+            destination: ParcelFileDescriptor
+        ): String {
+            enforceAppCaller()
+            check(Process.myUid() == Process.ROOT_UID) { "Root privileges are not active." }
+            require(PACKAGE_NAME.matches(packageName)) { "Invalid Android package name." }
+            require(userId >= 0) { "Android user ID cannot be negative." }
+            return RootBackupDataArchiveWriter().write(packageName, userId, categories, destination)
+        }
+
         override fun writePackageApkArchive(
             packageName: String,
             destination: ParcelFileDescriptor
