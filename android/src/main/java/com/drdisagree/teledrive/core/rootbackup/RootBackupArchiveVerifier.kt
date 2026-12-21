@@ -66,13 +66,14 @@ class RootBackupArchiveVerifier(
             requiredContainers.forEach { container ->
                 val nested = outer.getEntry(container.archivePath)
                     ?: error("Nested archive is missing: ${container.archivePath}")
+                require(container.sizeBytes in 1..maxArchiveBytes) { "Nested archive exceeds the configured size limit." }
                 require(nested.size == container.sizeBytes) { "Nested archive size mismatch: ${container.archivePath}" }
                 val digest = outer.getInputStream(nested).use { sha256(it, maxArchiveBytes) }
                 require(digest == container.sha256.lowercase()) {
                     "Nested archive checksum mismatch: ${container.archivePath}"
                 }
                 when (container.archivePath) {
-                    APK_CONTAINER -> verifyApkArchive(outer, nested, manifest, requestedCategories)
+                    APK_CONTAINER -> verifyApkArchive(outer, nested, manifest)
                     DATA_CONTAINER -> verifyDataArchive(outer, nested, manifest, requestedCategories)
                     else -> error("Unsupported nested archive container.")
                 }
@@ -86,16 +87,17 @@ class RootBackupArchiveVerifier(
         outer: ZipFile,
         nested: java.util.zip.ZipEntry,
         manifest: RootBackupManifest,
-        requested: Set<RootBackupCategory>,
     ) {
         val expected = manifest.apks.filter { it.containerPath == APK_CONTAINER || it.containerPath == null }
             .associateBy { it.archivePath }
         require(expected.isNotEmpty()) { "APK manifest contains no APK artifacts." }
         val temp = File.createTempFile("elgani-apks-", ".zip")
         try {
-            outer.getInputStream(nested).use { input -> temp.outputStream().use { input.copyTo(it) } }
+            outer.getInputStream(nested).use { input -> temp.outputStream().use { copyBounded(input, it, maxArchiveBytes) } }
             ZipFile(temp).use { zip ->
-                val actual = zip.entries().asSequence().filterNot { it.isDirectory }.associateBy { it.name }
+                val actual = zip.entries().asSequence()
+                    .filterNot { it.isDirectory || it.name == APK_MANIFEST_PATH }
+                    .associateBy { it.name }
                 require(actual.keys == expected.keys) { "APK archive entries do not match the backup manifest." }
                 actual.forEach { (path, entry) ->
                     require(ArchivePathSafety.isSafeRelativePath(path)) { "Unsafe APK path." }
@@ -120,7 +122,7 @@ class RootBackupArchiveVerifier(
             .associateBy { it.archivePath }
         val temp = File.createTempFile("elgani-data-", ".tar")
         try {
-            outer.getInputStream(nested).use { input -> temp.outputStream().use { input.copyTo(it) } }
+            outer.getInputStream(nested).use { input -> temp.outputStream().use { copyBounded(input, it, maxArchiveBytes) } }
             val found = HashSet<String>()
             var totalBytes = 0L
             TarArchiveInputStream(BufferedInputStream(FileInputStream(temp))).use { tar ->
@@ -140,6 +142,10 @@ class RootBackupArchiveVerifier(
                             entry.isSymbolicLink -> {
                                 require(metadata.fileType == "symlink")
                                 require(entry.linkName == metadata.linkTarget) { "Symlink target mismatch: $path" }
+                                val linkDigest = MessageDigest.getInstance("SHA-256")
+                                    .digest(entry.linkName.toByteArray(Charsets.UTF_8))
+                                    .joinToString("") { "%02x".format(it) }
+                                require(linkDigest == metadata.sha256.lowercase()) { "Symlink checksum mismatch: $path" }
                             }
                             entry.isFile -> {
                                 require(metadata.fileType == "file" || metadata.fileType == null)
@@ -158,6 +164,19 @@ class RootBackupArchiveVerifier(
             require(found == expected.keys) { "Data archive is missing one or more manifest entries." }
         } finally {
             temp.delete()
+        }
+    }
+
+    private fun copyBounded(input: java.io.InputStream, output: java.io.OutputStream, limit: Long) {
+        val buffer = ByteArray(BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            total += read
+            require(total <= limit) { "Nested archive exceeds the configured size limit." }
+            output.write(buffer, 0, read)
         }
     }
 
@@ -181,6 +200,7 @@ class RootBackupArchiveVerifier(
         const val APK_CONTAINER = "apks.zip"
         const val DATA_CONTAINER = "data.tar"
         const val DATA_MANIFEST_PATH = "META-INF/elgani/data-manifest.json"
+        const val APK_MANIFEST_PATH = "META-INF/elgani/apk-manifest.json"
         const val DEFAULT_MAX_ARCHIVE_BYTES = 20L * 1024 * 1024 * 1024
         const val DEFAULT_MAX_ENTRIES = 250_000
         const val BUFFER_SIZE = 128 * 1024
