@@ -1,6 +1,7 @@
 package com.drdisagree.teledrive.core.rootbackup
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
@@ -8,9 +9,8 @@ import java.security.MessageDigest
 /**
  * Non-privileged package metadata discovery.
  *
- * This scanner does not claim to enumerate hidden/system packages. Complete
- * inventory will be supplied by the privileged root-service adapter once the
- * upstream AIDL/native engine is ported.
+ * QUERY_ALL_PACKAGES allows a sideloaded backup manager to inventory installed apps.
+ * Actual APK bytes are read only by RootBackupRootService after root authorization.
  */
 class PackageInventoryScanner(context: Context) {
     private val packageManager = context.applicationContext.packageManager
@@ -18,17 +18,30 @@ class PackageInventoryScanner(context: Context) {
     @Suppress("DEPRECATION")
     fun inspect(packageName: String): PackageInventoryItem {
         require(PACKAGE_NAME_PATTERN.matches(packageName)) { "Invalid package name." }
+        return toInventoryItem(packageManager.getPackageInfo(packageName, packageInfoFlags()))
+    }
 
+    /** Returns every package visible to this app, sorted by package name. */
+    @Suppress("DEPRECATION")
+    fun scanInstalledPackages(): List<PackageInventoryItem> =
+        packageManager.getInstalledPackages(packageInfoFlags())
+            .map(::toInventoryItem)
+            .sortedBy(PackageInventoryItem::packageName)
+
+    @Suppress("DEPRECATION")
+    private fun packageInfoFlags(): Int {
         val signingFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
         } else {
-            @Suppress("DEPRECATION")
             PackageManager.GET_SIGNATURES
         }
-        val flags = PackageManager.GET_META_DATA or signingFlag
-        val packageInfo = packageManager.getPackageInfo(packageName, flags)
+        return PackageManager.GET_META_DATA or signingFlag
+    }
+
+    @Suppress("DEPRECATION")
+    private fun toInventoryItem(packageInfo: PackageInfo): PackageInventoryItem {
         val applicationInfo = requireNotNull(packageInfo.applicationInfo) {
-            "Package has no ApplicationInfo: $packageName"
+            "Package has no ApplicationInfo: ${packageInfo.packageName}"
         }
 
         val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -43,7 +56,6 @@ class PackageInventoryScanner(context: Context) {
             versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 packageInfo.longVersionCode
             } else {
-                @Suppress("DEPRECATION")
                 packageInfo.versionCode.toLong()
             },
             targetSdk = applicationInfo.targetSdkVersion,
