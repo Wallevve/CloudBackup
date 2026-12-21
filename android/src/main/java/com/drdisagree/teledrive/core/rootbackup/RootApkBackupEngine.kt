@@ -1,6 +1,7 @@
 package com.drdisagree.teledrive.core.rootbackup
 
 import android.content.Context
+import android.os.Process
 import android.os.UserHandle
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupApkArtifact
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupAppIdentity
@@ -34,7 +35,7 @@ class RootApkBackupEngine(
         require(selection.categories == setOf(RootBackupCategory.APK)) {
             "This engine currently supports APK and split-APK backup only."
         }
-        require(userId == UserHandle.myUserId()) {
+        require(userId == UserHandle.getUserHandleForUid(Process.myUid()).identifier) {
             "APK inventory is currently limited to the Android user running this app."
         }
 
