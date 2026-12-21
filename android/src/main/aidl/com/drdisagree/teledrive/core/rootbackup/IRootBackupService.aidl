@@ -12,5 +12,5 @@ interface IRootBackupService {
      * The caller supplies only a package name and an output pipe, never source paths.
      * Returns the total number of source APK bytes copied.
      */
-    long writePackageApkArchive(String packageName, in ParcelFileDescriptor destination);
+    String writePackageApkArchive(String packageName, in ParcelFileDescriptor destination);
 }
