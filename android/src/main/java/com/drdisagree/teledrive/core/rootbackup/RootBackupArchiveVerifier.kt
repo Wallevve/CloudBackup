@@ -125,6 +125,8 @@ class RootBackupArchiveVerifier(
             outer.getInputStream(nested).use { input -> temp.outputStream().use { copyBounded(input, it, maxArchiveBytes) } }
             val found = HashSet<String>()
             var totalBytes = 0L
+            var sawDataManifest = false
+            val categoryRootEntries = setOf("data/ce", "data/de", "data/android-data", "data/obb", "data/media")
             TarArchiveInputStream(BufferedInputStream(FileInputStream(temp))).use { tar ->
                 var entry = tar.nextTarEntry
                 var count = 0
@@ -133,7 +135,12 @@ class RootBackupArchiveVerifier(
                     require(count <= maxEntries) { "Data archive contains too many entries." }
                     val path = entry.name.removeSuffix("/")
                     require(ArchivePathSafety.isSafeRelativePath(path)) { "Unsafe path in data TAR." }
-                    if (path != DATA_MANIFEST_PATH) {
+                    if (path == DATA_MANIFEST_PATH) {
+                        sawDataManifest = true
+                    } else if (entry.isDirectory && path in categoryRootEntries) {
+                        // The category root itself is emitted by the writer but is not a
+                        // package-relative entry in the per-file manifest.
+                    } else {
                         val metadata = expected[path]
                             ?: error("Unexpected data entry in archive: $path")
                         require(found.add(path)) { "Duplicate data entry: $path" }
@@ -161,6 +168,7 @@ class RootBackupArchiveVerifier(
                     entry = tar.nextTarEntry
                 }
             }
+            require(sawDataManifest) { "Data archive manifest is missing." }
             require(found == expected.keys) { "Data archive is missing one or more manifest entries." }
         } finally {
             temp.delete()
