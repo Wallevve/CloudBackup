@@ -10,6 +10,8 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
+import org.json.JSONObject
+import org.json.JSONArray
 import java.util.zip.ZipFile
 
 /**
@@ -127,7 +129,8 @@ class RootBackupArchiveVerifier(
             outer.getInputStream(nested).use { input -> temp.outputStream().use { copyBounded(input, it, maxArchiveBytes) } }
             val found = HashSet<String>()
             var totalBytes = 0L
-            var sawDataManifest = false
+            var embeddedManifest: String? = null
+            val seenCategoryRoots = HashSet<String>()
             val categoryRootEntries = setOf("data/ce", "data/de", "data/android-data", "data/obb", "data/media")
             TarArchiveInputStream(BufferedInputStream(FileInputStream(temp))).use { tar ->
                 var entry = tar.nextTarEntry
@@ -138,10 +141,15 @@ class RootBackupArchiveVerifier(
                     val path = entry.name.removeSuffix("/")
                     require(ArchivePathSafety.isSafeRelativePath(path)) { "Unsafe path in data TAR." }
                     if (path == DATA_MANIFEST_PATH) {
-                        sawDataManifest = true
+                        require(embeddedManifest == null && entry.isFile) {
+                            "Duplicate or invalid embedded data manifest."
+                        }
+                        require(entry.size in 1..(4L * 1024 * 1024)) {
+                            "Embedded data manifest has an invalid size."
+                        }
+                        embeddedManifest = tar.readBytesBounded(entry.size)
                     } else if (entry.isDirectory && path in categoryRootEntries) {
-                        // The category root itself is emitted by the writer but is not a
-                        // package-relative entry in the per-file manifest.
+                        require(seenCategoryRoots.add(path)) { "Duplicate data category root: $path" }
                     } else {
                         val metadata = expected[path]
                             ?: error("Unexpected data entry in archive: $path")
@@ -150,6 +158,9 @@ class RootBackupArchiveVerifier(
                             entry.isDirectory -> require(metadata.fileType == "directory" || metadata.fileType == null)
                             entry.isSymbolicLink -> {
                                 require(metadata.fileType == "symlink")
+                                require(isSafeSymlinkTarget(entry.linkName)) {
+                                    "Symlink target escapes its app-data category: $path"
+                                }
                                 require(entry.linkName == metadata.linkTarget) { "Symlink target mismatch: $path" }
                                 val linkDigest = MessageDigest.getInstance("SHA-256")
                                     .digest(entry.linkName.toByteArray(Charsets.UTF_8))
@@ -170,11 +181,95 @@ class RootBackupArchiveVerifier(
                     entry = tar.nextTarEntry
                 }
             }
-            require(sawDataManifest) { "Data archive manifest is missing." }
+            val manifestBytes = embeddedManifest
+                ?: error("Data archive manifest is missing.")
             require(found == expected.keys) { "Data archive is missing one or more manifest entries." }
+            verifyEmbeddedDataManifest(manifestBytes, manifest)
         } finally {
             temp.delete()
         }
+    }
+
+
+    private fun verifyEmbeddedDataManifest(bytes: ByteArray, manifest: RootBackupManifest) {
+        val embedded = JSONObject(bytes.toString(Charsets.UTF_8))
+        require(embedded.optInt("schemaVersion", -1) == 1) {
+            "Unsupported embedded data manifest version."
+        }
+        require(embedded.optString("packageName") == manifest.app.packageName) {
+            "Embedded data manifest package mismatch."
+        }
+        require(embedded.optInt("userId", -1) == manifest.app.userId) {
+            "Embedded data manifest user mismatch."
+        }
+
+        val categories = embedded.optJSONArray("categories")
+            ?: error("Embedded data manifest categories are missing.")
+        val embeddedCategories = buildSet {
+            for (index in 0 until categories.length()) add(categories.getString(index))
+        }
+        val expectedCategories = manifest.selection.categories
+            .filter { it in DATA_CATEGORIES }
+            .map { it.name }
+            .toSet()
+        require(embeddedCategories == expectedCategories) {
+            "Embedded data manifest category selection mismatch."
+        }
+
+        val entries = embedded.optJSONArray("entries")
+            ?: error("Embedded data manifest entries are missing.")
+        val embeddedEntries = HashMap<String, JSONObject>()
+        for (index in 0 until entries.length()) {
+            val item = entries.getJSONObject(index)
+            val path = item.getString("archivePath")
+            require(embeddedEntries.put(path, item) == null) {
+                "Duplicate path in embedded data manifest: $path"
+            }
+        }
+        val expectedEntries = manifest.entries.associateBy { it.archivePath }
+        require(embeddedEntries.keys == expectedEntries.keys) {
+            "Embedded data manifest entries do not match the outer manifest."
+        }
+        expectedEntries.forEach { (path, expected) ->
+            val actual = embeddedEntries.getValue(path)
+            require(actual.getString("category") == expected.category.name &&
+                actual.getString("relativePath") == expected.relativePath &&
+                actual.getLong("sizeBytes") == expected.sizeBytes &&
+                actual.getString("sha256").equals(expected.sha256, ignoreCase = true) &&
+                actual.optString("type").ifBlank { "file" } == (expected.fileType ?: "file") &&
+                (actual.optString("linkTarget").takeIf(String::isNotEmpty) == expected.linkTarget)) {
+                "Embedded data manifest metadata mismatch: $path"
+            }
+        }
+    }
+
+    private fun isSafeSymlinkTarget(target: String): Boolean {
+        if (target.isBlank() || target.startsWith('/') || target.startsWith('\\') ||
+            '\\' in target || ':' in target || '\u0000' in target) return false
+        var depth = 0
+        for (segment in target.split('/')) {
+            when (segment) {
+                "", "." -> Unit
+                ".." -> {
+                    depth--
+                    if (depth < 0) return false
+                }
+                else -> depth++
+            }
+        }
+        return true
+    }
+
+    private fun TarArchiveInputStream.readBytesBounded(size: Long): ByteArray {
+        require(size in 1..(4L * 1024 * 1024)) { "Embedded data manifest exceeds its size limit." }
+        val bytes = ByteArray(size.toInt())
+        var offset = 0
+        while (offset < bytes.size) {
+            val count = read(bytes, offset, bytes.size - offset)
+            require(count > 0) { "Embedded data manifest is truncated." }
+            offset += count
+        }
+        return bytes
     }
 
     private fun copyBounded(input: java.io.InputStream, output: java.io.OutputStream, limit: Long) {
