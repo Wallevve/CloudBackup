@@ -15,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -23,7 +24,7 @@ class RootBackupRestoreTransactionManagerTest {
     @Test
     fun snapshotMustBeVerifiedBeforeTransactionCanApplyOrRollback() = runBlocking {
         val fixture = createFixture()
-        val directory = createTempDirectory("elgani-transaction-test").toFile()
+        val directory = Files.createTempDirectory("elgani-transaction-test").toFile()
         try {
             val manager = RootBackupRestoreTransactionManager(directory, fixture.engine)
             val snapshot = manager.createSafetySnapshot(
@@ -53,7 +54,7 @@ class RootBackupRestoreTransactionManagerTest {
     @Test
     fun corruptedSnapshotCannotEnterApplyingState() = runBlocking {
         val fixture = createFixture()
-        val directory = createTempDirectory("elgani-transaction-corrupt-test").toFile()
+        val directory = Files.createTempDirectory("elgani-transaction-corrupt-test").toFile()
         try {
             val manager = RootBackupRestoreTransactionManager(directory, fixture.engine)
             val snapshot = manager.createSafetySnapshot(
