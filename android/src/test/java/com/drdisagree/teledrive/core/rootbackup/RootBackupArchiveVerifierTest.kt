@@ -143,6 +143,90 @@ class RootBackupArchiveVerifierTest {
         }
     }
 
+
+    @Test
+    fun rejectsSymlinkThatEscapesCategoryRoot() {
+        val target = "../outside"
+        val linkDigest = digest(target.toByteArray())
+        val dataEntry = RootBackupEntry(
+            category = RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+            relativePath = "escape",
+            archivePath = "data/ce/escape",
+            sizeBytes = 0,
+            sha256 = linkDigest,
+            fileType = "symlink",
+            linkTarget = target,
+            containerPath = RootBackupArchiveVerifier.DATA_CONTAINER,
+        )
+        val embeddedBytes = JSONObject()
+            .put("schemaVersion", 1)
+            .put("packageName", "com.example.app")
+            .put("userId", 0)
+            .put("categories", JSONArray(listOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA.name)))
+            .put("entries", JSONArray().put(
+                JSONObject()
+                    .put("category", RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA.name)
+                    .put("relativePath", "escape")
+                    .put("archivePath", "data/ce/escape")
+                    .put("sizeBytes", 0)
+                    .put("sha256", linkDigest)
+                    .put("type", "symlink")
+                    .put("linkTarget", target)
+            ))
+            .put("unavailable", JSONObject())
+            .toString()
+            .toByteArray()
+        val tarOutput = java.io.ByteArrayOutputStream()
+        TarArchiveOutputStream(tarOutput).use { tar ->
+            val link = TarArchiveEntry("data/ce/escape", TarArchiveEntry.LF_SYMLINK).apply {
+                linkName = target
+            }
+            tar.putArchiveEntry(link)
+            tar.closeArchiveEntry()
+            val embedded = TarArchiveEntry(RootBackupArchiveVerifier.DATA_MANIFEST_PATH).apply {
+                size = embeddedBytes.size.toLong()
+            }
+            tar.putArchiveEntry(embedded)
+            tar.write(embeddedBytes)
+            tar.closeArchiveEntry()
+            tar.finish()
+        }
+        val tarBytes = tarOutput.toByteArray()
+        val manifest = RootBackupManifest(
+            createdAtEpochMillis = 1,
+            app = RootBackupAppIdentity(
+                packageName = "com.example.app",
+                userId = 0,
+                uid = 10123,
+                versionCode = 1,
+                signingCertificateSha256 = "a".repeat(64),
+            ),
+            selection = RootBackupSelection(setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA)),
+            entries = listOf(dataEntry),
+            containers = listOf(
+                RootBackupContainerArtifact(
+                    archivePath = RootBackupArchiveVerifier.DATA_CONTAINER,
+                    sizeBytes = tarBytes.size.toLong(),
+                    sha256 = digest(tarBytes),
+                    contentType = "application/x-tar",
+                )
+            ),
+        )
+        val archive = outerDataArchive(tarBytes, manifest)
+        try {
+            val failure = runCatching {
+                RootBackupArchiveVerifier().verify(
+                    archiveFile = archive,
+                    expectedPackageName = "com.example.app",
+                    requestedCategories = setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA),
+                )
+            }.exceptionOrNull()
+            assertTrue(failure is IllegalArgumentException)
+        } finally {
+            archive.delete()
+        }
+    }
+
     private fun dataTarOf(vararg files: Pair<String, ByteArray>): ByteArray {
         val output = java.io.ByteArrayOutputStream()
         TarArchiveOutputStream(output).use { tar ->
