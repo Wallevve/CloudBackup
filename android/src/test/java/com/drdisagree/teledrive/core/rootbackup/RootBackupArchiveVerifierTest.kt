@@ -6,6 +6,9 @@ import com.drdisagree.teledrive.feature.rootbackup.RootBackupCategory
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupContainerArtifact
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupManifest
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupSelection
+import com.drdisagree.teledrive.feature.rootbackup.RootBackupEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -68,6 +71,108 @@ class RootBackupArchiveVerifierTest {
         } finally {
             archive.delete()
         }
+    }
+
+
+    @Test
+    fun verifiesWholeDataContainerWhenOnlyOneCategoryIsRequested() {
+        val ceBytes = "credential-data".toByteArray()
+        val deBytes = "device-data".toByteArray()
+        val tarBytes = dataTarOf(
+            "data/ce/settings.bin" to ceBytes,
+            "data/de/device.bin" to deBytes,
+        )
+        val manifest = RootBackupManifest(
+            createdAtEpochMillis = 1,
+            app = RootBackupAppIdentity(
+                packageName = "com.example.app",
+                userId = 0,
+                uid = 10123,
+                versionCode = 1,
+                signingCertificateSha256 = "a".repeat(64),
+            ),
+            selection = RootBackupSelection(
+                setOf(
+                    RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                    RootBackupCategory.DEVICE_ENCRYPTED_DATA,
+                )
+            ),
+            entries = listOf(
+                RootBackupEntry(
+                    category = RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA,
+                    relativePath = "settings.bin",
+                    archivePath = "data/ce/settings.bin",
+                    sizeBytes = ceBytes.size.toLong(),
+                    sha256 = digest(ceBytes),
+                    fileType = "file",
+                    containerPath = RootBackupArchiveVerifier.DATA_CONTAINER,
+                ),
+                RootBackupEntry(
+                    category = RootBackupCategory.DEVICE_ENCRYPTED_DATA,
+                    relativePath = "device.bin",
+                    archivePath = "data/de/device.bin",
+                    sizeBytes = deBytes.size.toLong(),
+                    sha256 = digest(deBytes),
+                    fileType = "file",
+                    containerPath = RootBackupArchiveVerifier.DATA_CONTAINER,
+                ),
+            ),
+            containers = listOf(
+                RootBackupContainerArtifact(
+                    archivePath = RootBackupArchiveVerifier.DATA_CONTAINER,
+                    sizeBytes = tarBytes.size.toLong(),
+                    sha256 = digest(tarBytes),
+                    contentType = "application/x-tar",
+                )
+            ),
+        )
+        val archive = outerDataArchive(tarBytes, manifest)
+
+        try {
+            val verified = RootBackupArchiveVerifier().verify(
+                archiveFile = archive,
+                expectedPackageName = "com.example.app",
+                requestedCategories = setOf(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA),
+            )
+            assertEquals("com.example.app", verified.manifest.app.packageName)
+            assertTrue(RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA in verified.verifiedCategories)
+        } finally {
+            archive.delete()
+        }
+    }
+
+    private fun dataTarOf(vararg files: Pair<String, ByteArray>): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        TarArchiveOutputStream(output).use { tar ->
+            files.forEach { (path, bytes) ->
+                val entry = TarArchiveEntry(path).apply { size = bytes.size.toLong() }
+                tar.putArchiveEntry(entry)
+                tar.write(bytes)
+                tar.closeArchiveEntry()
+            }
+            val manifestBytes = "{}".toByteArray()
+            val manifestEntry = TarArchiveEntry(RootBackupArchiveVerifier.DATA_MANIFEST_PATH).apply {
+                size = manifestBytes.size.toLong()
+            }
+            tar.putArchiveEntry(manifestEntry)
+            tar.write(manifestBytes)
+            tar.closeArchiveEntry()
+            tar.finish()
+        }
+        return output.toByteArray()
+    }
+
+    private fun outerDataArchive(tarBytes: ByteArray, manifest: RootBackupManifest): File {
+        val file = File.createTempFile("elgani-data-verifier-test-", ".zip")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry(RootBackupArchiveVerifier.DATA_CONTAINER))
+            zip.write(tarBytes)
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry(RootBackupArchiveVerifier.MANIFEST_PATH))
+            zip.write(Json { prettyPrint = true }.encodeToString(manifest).toByteArray())
+            zip.closeEntry()
+        }
+        return file
     }
 
     private fun apkManifest(nestedBytes: ByteArray, apkBytes: ByteArray) = RootBackupManifest(
