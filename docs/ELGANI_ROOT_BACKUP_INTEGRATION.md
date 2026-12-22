@@ -168,19 +168,31 @@ A backup must never be marked complete if a selected mandatory source failed.
   categories.
 - Added restore metadata preflight checks for package identity, selected
   category coverage, unavailable categories, target user and declared nested
-  containers. These checks are metadata-only; they do not verify archive bytes.
+  containers.
+- Added a read-only archive verifier for outer ZIP structure, nested container
+  size and SHA-256, APK entry hashes, TAR path/type safety, data-file hashes,
+  and symlink targets. It stages nested containers to bounded temporary files
+  and rejects malformed or mismatched archives before restore work.
+- Added a durable restore transaction journal and safety-snapshot manager.
+  The manager creates a pre-restore archive through the root backup engine,
+  fsyncs it, verifies the archive and package/user identity, stores a SHA-256
+  digest, and atomically writes transaction state. Entering APPLYING rechecks
+  snapshot integrity; interrupted APPLYING / ROLLBACK_REQUIRED records can be
+  listed for recovery.
 - Added unit tests for path safety, archive category coverage, unavailable
-  categories, package mismatch, signer mismatch, metadata and nested containers.
+  categories, package mismatch, signer mismatch, archive checksum failures,
+  snapshot lifecycle and refusal to apply after snapshot corruption.
 
 ### Not yet implemented / not production-ready
 
-- Restore is deliberately disabled. There is no APK install session, data
-  extraction, CE/DE replacement, external-data restore, metadata/SELinux
-  repair, safety snapshot, rollback or operation journal yet.
-- The archive preflight currently validates declared manifest coverage only.
-  A streaming archive verifier still needs to verify the outer ZIP structure,
-  nested container digests, TAR entry paths/types and every file checksum
-  before any destructive restore operation.
+- Destructive restore is deliberately disabled. There is no APK install
+  session, data extraction, CE/DE replacement, external-data restore,
+  metadata/SELinux repair or actual rollback executor yet.
+- The safety-snapshot manager and transaction journal are implemented as a
+  standalone preparation/recovery-state component, but they are not yet wired
+  into a destructive restore executor. A journal state of ROLLBACK_REQUIRED
+  records the need for recovery; it does not itself restore files.
+- Restore warning confirmation is not yet connected to UI.
 - The feature is not connected to Android UI, persistent backup history or
   TeleDrive's upload/download transfer queue.
 - Runtime permissions and app-ops export are not implemented.
