@@ -9,6 +9,8 @@ import com.drdisagree.teledrive.feature.rootbackup.RootBackupSelection
 import com.drdisagree.teledrive.feature.rootbackup.RootBackupEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -150,12 +152,43 @@ class RootBackupArchiveVerifierTest {
                 tar.write(bytes)
                 tar.closeArchiveEntry()
             }
-            val manifestBytes = "{}".toByteArray()
+            val manifestEntries = JSONArray()
+            val categories = linkedSetOf<String>()
+            files.forEach { (path, bytes) ->
+                val parts = path.split('/')
+                val category = when (parts.getOrNull(1)) {
+                    "ce" -> RootBackupCategory.CREDENTIAL_ENCRYPTED_DATA.name
+                    "de" -> RootBackupCategory.DEVICE_ENCRYPTED_DATA.name
+                    "android-data" -> RootBackupCategory.EXTERNAL_DATA.name
+                    "obb" -> RootBackupCategory.OBB.name
+                    "media" -> RootBackupCategory.MEDIA.name
+                    else -> error("Unexpected test data path: $path")
+                }
+                categories += category
+                manifestEntries.put(
+                    JSONObject()
+                        .put("category", category)
+                        .put("relativePath", parts.drop(2).joinToString("/"))
+                        .put("archivePath", path)
+                        .put("sizeBytes", bytes.size)
+                        .put("sha256", digest(bytes))
+                        .put("type", "file")
+                )
+            }
+            val embeddedBytes = JSONObject()
+                .put("schemaVersion", 1)
+                .put("packageName", "com.example.app")
+                .put("userId", 0)
+                .put("categories", JSONArray(categories))
+                .put("entries", manifestEntries)
+                .put("unavailable", JSONObject())
+                .toString()
+                .toByteArray()
             val manifestEntry = TarArchiveEntry(RootBackupArchiveVerifier.DATA_MANIFEST_PATH).apply {
-                size = manifestBytes.size.toLong()
+                size = embeddedBytes.size.toLong()
             }
             tar.putArchiveEntry(manifestEntry)
-            tar.write(manifestBytes)
+            tar.write(embeddedBytes)
             tar.closeArchiveEntry()
             tar.finish()
         }
