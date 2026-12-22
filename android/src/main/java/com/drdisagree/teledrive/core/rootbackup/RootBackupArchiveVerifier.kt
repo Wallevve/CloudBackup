@@ -74,7 +74,7 @@ class RootBackupArchiveVerifier(
                 }
                 when (container.archivePath) {
                     APK_CONTAINER -> verifyApkArchive(outer, nested, manifest)
-                    DATA_CONTAINER -> verifyDataArchive(outer, nested, manifest, requestedCategories)
+                    DATA_CONTAINER -> verifyDataArchive(outer, nested, manifest)
                     else -> error("Unsupported nested archive container.")
                 }
             }
@@ -116,10 +116,12 @@ class RootBackupArchiveVerifier(
         outer: ZipFile,
         nested: java.util.zip.ZipEntry,
         manifest: RootBackupManifest,
-        requested: Set<RootBackupCategory>,
     ) {
-        val expected = manifest.entries.filter { it.category in requested }
-            .associateBy { it.archivePath }
+        // Validate the complete TAR against the complete manifest, even when the user
+        // requested only a subset of categories for restore. Filtering expected entries
+        // here incorrectly rejected valid archives as soon as an unrequested category
+        // appeared in the same TAR.
+        val expected = manifest.entries.associateBy { it.archivePath }
         val temp = File.createTempFile("elgani-data-", ".tar")
         try {
             outer.getInputStream(nested).use { input -> temp.outputStream().use { copyBounded(input, it, maxArchiveBytes) } }
